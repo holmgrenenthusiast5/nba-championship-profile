@@ -73,8 +73,8 @@ function teamTeddy() {
  const profiles=new Map(roster.filter(p=>p.CURRENT_TEAM_ABBREV===summaryTeam).map(p=>[Number(p.NBA_ID),p]));
  const impacts=typeof playerTitleLift==='undefined'?[]:playerTitleLift[summaryTeam]||[];
  const ordered=impacts.slice().sort((a,b)=>b.impact-a.impact||a.player.localeCompare(b.player));
- table(['Player','Impact above replacement','Archetypes'],ordered.map(p=>[
-  p.player,(p.impact>0?'+':'')+p.impact.toFixed(3),abbr(profiles.get(p.id)?.REFINED_ARCHETYPES)||'—'
+ table(['Player','Impact above replacement','TEDDY','Archetypes'],ordered.map(p=>[
+  p.player,(p.impact>0?'+':'')+p.impact.toFixed(3),profiles.get(p.id)?.TEDDY?.toFixed(2)??'—',abbr(profiles.get(p.id)?.REFINED_ARCHETYPES)||'—'
  ]),right);
  archetypeKey();
 }
