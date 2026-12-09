@@ -60,12 +60,13 @@ function playerChampionshipImpact(teamCode) {
   return;
  }
  const rows = playerTitleLift[teamCode];
- el('p',teamCode+' enters the season at '+pctText(forecast.FINAL_MODEL_PROBABILITY_PCT)+' title odds, ranked #'+forecast.FINAL_MODEL_RANK+'. Each row replaces one player at the same minutes and shows the resulting team forecast. Positive lift means his presence raises the estimate.');
+ const fullOdds = pctText(forecast.FINAL_MODEL_PROBABILITY_PCT);
+ el('p',teamCode+' enters the season with a '+fullOdds+' chance to win the title. Each row gives one player’s projected minutes to a replacement-level player and compares the two forecasts.');
+ const example = rows.find(row => row.lift > 0.01) || rows[0];
+ el('p','Estimated contribution equals full-roster title odds minus title odds with the replacement. For '+example.player+', '+fullOdds+' minus '+pctText(example.probability)+' gives '+example.lift.toFixed(2)+' percentage points.');
  const signed = (value,digits) => (value > 0 ? '+' : '') + value.toFixed(digits);
- const columns = ['Player','Minute share','Impact above replacement¹','Title odds with replacement','Estimated lift (pp)','Team rank with replacement'];
- table(columns, rows.map(row => [
-  row.player,(100*row.weight).toFixed(1)+'%',
-  signed(row.impact,3),pctText(row.probability),signed(row.lift,2),'#'+row.rank
+ table(['Player','Estimated title contribution (percentage points)','Minute share','Impact above replacement¹'], rows.map(row => [
+  row.player,signed(row.lift,2),(100*row.weight).toFixed(1)+'%',signed(row.impact,3)
  ]));
  el('small','¹ Minute-weighted change in team impact per 100 possessions. It orders players with equal title lift. A zero minute share means the preseason forecast assigned no playing time.');
  const details = el('details');
@@ -74,34 +75,8 @@ function playerChampionshipImpact(teamCode) {
  el('p','The logistic model reproduces all 30 published component scores. The original forest trees were unavailable. For the forest component, a refitted model estimates the proportional change from the published score. Re-rank all 30 teams, combine the logistic and forest ranks at 70/30, and normalize the field to 100%.',details);
  el('p','A player can improve the underlying roster projection without crossing another team in either model. Equal component ranks yield equal title odds. Each scenario starts with the intact team, so individual lifts do not add up to team odds.',details);
 }
-function combinedRosterValue(teamCode) {
- if (typeof playerTitleLift === 'undefined') return;
- const players = playerTitleLift[teamCode];
- if (!players?.length || players.some(row => !Number.isFinite(row.needFit))) return;
- const weights = {lift:45, impact:30, needFit:25};
- const scale = {};
- for (const key of Object.keys(weights)) {
-  scale[key] = Math.max(...players.map(row => Math.abs(row[key])));
- }
- const available = Object.keys(weights).filter(key => scale[key] > 0);
- const totalWeight = available.reduce((sum,key) => sum + weights[key],0);
- const scored = players.map(player => {
-  const points = key => scale[key] ? 100 * weights[key] * player[key] / (totalWeight * scale[key]) : 0;
-  const lift = points('lift'), impact = points('impact'), need = points('needFit');
-  return {player, lift, impact, need, total:lift+impact+need};
- }).sort((a,b) => b.total-a.total || a.player.player.localeCompare(b.player.player));
- el('h2','Combined roster importance');
- el('p','The score gives 45% weight to estimated title lift, 30% to rotation-weighted impact above replacement and 25% to coverage of active team needs. The three point columns add to the team-specific score.');
- table(['Rank','Player','Combined score','Title lift points','Impact points','Need points','Primary need covered'],scored.map(r=>[
-  1+scored.findIndex(other=>Math.abs(other.total-r.total)<1e-9),r.player.player,r.total.toFixed(1),
-  r.lift.toFixed(1),r.impact.toFixed(1),r.need.toFixed(1),r.player.need||'—'
- ]));
- const details=el('details');el('summary','How to interpret the combined score',details);
- el('p','For each component, divide the player’s value by the largest absolute value on his roster and apply the weight. Negative values subtract points. If every teammate scores zero on a component, its weight is redistributed proportionally. Need points use the full existing need-fit score across matches. The last column names the strongest match.',details);
- el('p','These are scouting weights chosen for this dashboard. The score compares teammates and has no separate historical validation. The title-lift estimate and its replacement assumptions appear below.',details);
-}
 function teamTeddy() {
- el('p','Roster strength compares the sum of each team’s eight highest TEDDY scores. Need coverage ranks current players by their fit with their own team’s needs.');
+ el('p','Roster strength compares the sum of each team’s eight highest TEDDY scores.');
  const ranked=d.teams.slice().sort((a,b)=>b.TEDDY_V4_TOP_8_SUM-a.TEDDY_V4_TOP_8_SUM);
  summaryTeam=pick('Team',ranked.map(x=>x.CURRENT_TEAM_ABBREV).sort(),summaryTeam,v=>summaryTeam=v);
  const t=ranked.find(x=>x.CURRENT_TEAM_ABBREV===summaryTeam);
@@ -111,15 +86,10 @@ function teamTeddy() {
  ['Roster Strength',t.pct.toFixed(1)+' percentile','#'+(ranked.indexOf(t)+1)+' of '+ranked.length+' · Top-eight TEDDY '+t.TEDDY_V4_TOP_8_SUM.toFixed(2)],
  ['Biggest Current Need',biggest?.ACTIONABLE_NEED||'No active needs',biggest?biggest.NEED_LEVEL+' · '+biggest.NEED_SCORE_PCTILE.toFixed(1)+' percentile':'All five needs below threshold'],
  ['Top Need-Covering Player',biggest?t.cover[0]?.PLAYER||'—':'—','Current-roster player with the highest fit score for these needs.']]);
- combinedRosterValue(t.CURRENT_TEAM_ABBREV);
  playerChampionshipImpact(t.CURRENT_TEAM_ABBREV);
  bars('Roster strength league context · Top 20',ranked.slice(0,20).map(x=>[x.CURRENT_TEAM_ABBREV,x.pct,x===t?'#245999':'#607493']),true);
- el('h2',summaryTeam+' needs and who covers them');
- const grid=el('div');grid.className='needgrid';
- const left=el('div',null,grid),right=el('div',null,grid);
- table(['Current need','Level','League percentile'],needs.map(n=>[n.ACTIONABLE_NEED,n.NEED_LEVEL,n.NEED_SCORE_PCTILE]),left);
- if(biggest && t.cover.length) table(['Coverage rank','Player','Primary need covered','TEDDY','TEDDY Value','Archetypes'],t.cover.map(x=>[x.rk,x.PLAYER,x.ACTIONABLE_FIT_PRIMARY_NEED,x.TEDDY,x.TEDDY_VALUE,abbr(x.REFINED_ARCHETYPES)]),right);
- else el('p',biggest?'No current player qualifies for an active need.':'No active needs to cover.',right);
+ el('h2',summaryTeam+' roster needs');
+ table(['Current need','Level','League percentile'],needs.map(n=>[n.ACTIONABLE_NEED,n.NEED_LEVEL,n.NEED_SCORE_PCTILE]));
  archetypeKey();
 }
 function teddyView(){
