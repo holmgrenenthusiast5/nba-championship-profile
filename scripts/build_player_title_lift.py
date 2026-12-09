@@ -40,6 +40,14 @@ def build(database):
         current = read("production_preseason_current_features").set_index("TEAM_ABBREV")
         published = read("production_preseason_predictions").set_index("TEAM_ABBREV").loc[current.index]
         players = read("production_roster_player_projection").query("INCLUDED_IN_MODEL == 1").copy()
+        coverage = read("teddy_team_fit_targets_v5_actionable").query("IS_CURRENT_ROSTER_PLAYER == 1")
+        players = players.merge(
+            coverage[["TARGET_TEAM_ABBREV", "NBA_ID", "ACTIONABLE_FIT_SCORE", "ACTIONABLE_FIT_ELIGIBLE",
+                      "ACTIONABLE_FIT_PRIMARY_NEED"]],
+            left_on=["CURRENT_TEAM_ABBREV", "NBA_ID"], right_on=["TARGET_TEAM_ABBREV", "NBA_ID"],
+            how="left", validate="one_to_one",
+        )
+        assert players.ACTIONABLE_FIT_SCORE.notna().all()
     assert len(current) == 30 and historical.TARGET_SEASON.max() < current.TARGET_SEASON.min()
     assert players.NBA_ID.is_unique and np.allclose(current.PRODUCTION_REPLACEMENT_LEVEL, -0.9)
 
@@ -93,6 +101,8 @@ def build(database):
             np.testing.assert_allclose(lift, 0, atol=1e-9)
         results.setdefault(team, []).append({
             "player": player.PLAYER, "id": int(player.NBA_ID), "weight": round(player.STABILIZED_TEAM_WEIGHT, 6),
+            "needFit": round(float(player.ACTIONABLE_FIT_SCORE), 6) if player.ACTIONABLE_FIT_ELIGIBLE else 0,
+            "need": player.ACTIONABLE_FIT_PRIMARY_NEED if player.ACTIONABLE_FIT_ELIGIBLE else "",
             "impact": round(impact_loss[n], 6), "probability": round(projected[i], 6),
             "lift": round(lift, 6), "fixedForestLift": round(base[i] - fixed[i], 6),
             "rank": int(1 + np.sum(projected > projected[i] + 1e-10)),
