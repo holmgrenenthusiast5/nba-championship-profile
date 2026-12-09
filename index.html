@@ -52,29 +52,6 @@ function archetypeKey() {
  for(const a of d.guides.Archetypes) el('p',a.Code+' · '+a.Archetype+' — '+a.Meaning,details);
 }
 let summaryTeam='GSW';
-function playerChampionshipImpact(teamCode) {
- const forecast = teams.find(row => row.TEAM_ABBREV === teamCode);
- el('h2','Player impact on championship odds');
- if (typeof playerTitleLift === 'undefined' || !playerTitleLift[teamCode]) {
-  el('p','Player replacement scenarios are unavailable. Reload the page to try again.');
-  return;
- }
- const rows = playerTitleLift[teamCode];
- const fullOdds = pctText(forecast.FINAL_MODEL_PROBABILITY_PCT);
- el('p',teamCode+' enters the season with a '+fullOdds+' chance to win the title. Each row gives one player’s projected minutes to a replacement-level player and compares the two forecasts.');
- const example = rows.find(row => row.lift > 0.01) || rows[0];
- el('p','Estimated contribution equals full-roster title odds minus title odds with the replacement. For '+example.player+', '+fullOdds+' minus '+pctText(example.probability)+' gives '+example.lift.toFixed(2)+' percentage points.');
- const signed = (value,digits) => (value > 0 ? '+' : '') + value.toFixed(digits);
- table(['Player','Estimated title contribution (percentage points)','Minute share','Impact above replacement¹'], rows.map(row => [
-  row.player,signed(row.lift,2),(100*row.weight).toFixed(1)+'%',signed(row.impact,3)
- ]));
- el('small','¹ Minute-weighted change in team impact per 100 possessions. It orders players with equal title lift. A zero minute share means the preseason forecast assigned no playing time.');
- const details = el('details');
- el('summary','How the replacement estimate works',details);
- el('p','Give the replacement the same rotation slot, with RAPM and DARKO both at the production replacement level of −0.9. Recalculate team RAPM and the 90% RAPM / 10% DARKO impact blend. Keep continuity, veteran count, salary history, prior performance and the other 29 rosters fixed.',details);
- el('p','The logistic model reproduces all 30 published component scores. The original forest trees were unavailable. For the forest component, a refitted model estimates the proportional change from the published score. Re-rank all 30 teams, combine the logistic and forest ranks at 70/30, and normalize the field to 100%.',details);
- el('p','A player can improve the underlying roster projection without crossing another team in either model. Equal component ranks yield equal title odds. Each scenario starts with the intact team, so individual lifts do not add up to team odds.',details);
-}
 function teamTeddy() {
  el('p','Roster strength compares the sum of each team’s eight highest TEDDY scores.');
  const ranked=d.teams.slice().sort((a,b)=>b.TEDDY_V4_TOP_8_SUM-a.TEDDY_V4_TOP_8_SUM);
@@ -86,10 +63,19 @@ function teamTeddy() {
  ['Roster Strength',t.pct.toFixed(1)+' percentile','#'+(ranked.indexOf(t)+1)+' of '+ranked.length+' · Top-eight TEDDY '+t.TEDDY_V4_TOP_8_SUM.toFixed(2)],
  ['Biggest Current Need',biggest?.ACTIONABLE_NEED||'No active needs',biggest?biggest.NEED_LEVEL+' · '+biggest.NEED_SCORE_PCTILE.toFixed(1)+' percentile':'All five needs below threshold'],
  ['Top Need-Covering Player',biggest?t.cover[0]?.PLAYER||'—':'—','Current-roster player with the highest fit score for these needs.']]);
- playerChampionshipImpact(t.CURRENT_TEAM_ABBREV);
  bars('Roster strength league context · Top 20',ranked.slice(0,20).map(x=>[x.CURRENT_TEAM_ABBREV,x.pct,x===t?'#245999':'#607493']),true);
- el('h2',summaryTeam+' roster needs');
- table(['Current need','Level','League percentile'],needs.map(n=>[n.ACTIONABLE_NEED,n.NEED_LEVEL,n.NEED_SCORE_PCTILE]));
+ const grid=el('div');grid.className='needgrid';
+ const left=el('div',null,grid),right=el('div',null,grid);
+ el('h2',summaryTeam+' roster needs',left);
+ table(['Current need','Level','League percentile'],needs.map(n=>[n.ACTIONABLE_NEED,n.NEED_LEVEL,n.NEED_SCORE_PCTILE]),left);
+ el('h2','Impact above replacement',right);
+ el('p','Estimated team points per 100 possessions gained by playing each player’s projected minutes over a replacement-level player (−0.9).',right);
+ const profiles=new Map(roster.filter(p=>p.CURRENT_TEAM_ABBREV===summaryTeam).map(p=>[Number(p.NBA_ID),p]));
+ const impacts=typeof playerTitleLift==='undefined'?[]:playerTitleLift[summaryTeam]||[];
+ const ordered=impacts.slice().sort((a,b)=>b.impact-a.impact||a.player.localeCompare(b.player));
+ table(['Player','Impact above replacement','Archetypes'],ordered.map(p=>[
+  p.player,(p.impact>0?'+':'')+p.impact.toFixed(3),abbr(profiles.get(p.id)?.REFINED_ARCHETYPES)||'—'
+ ]),right);
  archetypeKey();
 }
 function teddyView(){
