@@ -1,4 +1,4 @@
-"""Regenerate Team TEDDY's player replacement scenarios from the preseason SQLite snapshot."""
+"""Use scikit-learn 1.9.0 to reproduce the frozen forest. Regenerate Team TEDDY's player replacement scenarios from the preseason SQLite snapshot."""
 import argparse
 import json
 import sqlite3
@@ -51,11 +51,12 @@ def build(database):
     assert len(current) == 30 and historical.TARGET_SEASON.max() < current.TARGET_SEASON.min()
     assert players.NBA_ID.is_unique and np.allclose(current.PRODUCTION_REPLACEMENT_LEVEL, -0.9)
 
+    historical = historical.sort_values(["TARGET_SEASON_START","TEAM_ABBREV"]).reset_index(drop=True)
     logistic = make_pipeline(SimpleImputer(strategy="median"), StandardScaler(),
                              LogisticRegression(C=0.2, solver="liblinear", class_weight="balanced",
                                                 max_iter=5000, random_state=42))
     forest = make_pipeline(SimpleImputer(strategy="median"),
-                           RandomForestClassifier(n_estimators=600, max_depth=4, min_samples_leaf=3,
+                           RandomForestClassifier(n_estimators=1200, max_depth=4, min_samples_leaf=5,
                                                   class_weight="balanced_subsample", random_state=42, n_jobs=-1))
     for model in (logistic, forest):
         model.fit(historical[FEATURES], historical.CHAMPION.astype(int))
@@ -63,7 +64,8 @@ def build(database):
     forest_base = forest.predict_proba(current[FEATURES])[:, 1]
     forest_published = published.RANDOM_FOREST_PROBABILITY.to_numpy()
     np.testing.assert_allclose(logistic_base / logistic_base.sum(), published.LOGISTIC_PROBABILITY, atol=1e-9)
-    base = title_probabilities(logistic_base, forest_published)
+    np.testing.assert_allclose(forest_base / forest_base.sum(), forest_published, rtol=0, atol=1e-9)
+    base = title_probabilities(logistic_base, forest_base)
     np.testing.assert_allclose(base, published.FINAL_MODEL_PROBABILITY_PCT, atol=1e-9)
 
     # Use the same missing-input convention as the stored team aggregates.
@@ -89,10 +91,8 @@ def build(database):
         i = current.index.get_loc(team)
         log = logistic_base.copy()
         log[i] = logistic_alt[n]
-        # The saved forecast contains component scores, but no serialized trees.
-        # Apply the documented forest refit's relative response to the saved score.
-        rf = forest_published.copy()
-        rf[i] *= forest_alt[n] / forest_base[i]
+        rf = forest_base.copy()
+        rf[i] = forest_alt[n]
         projected = title_probabilities(log, rf)
         fixed = title_probabilities(log, forest_published)
         np.testing.assert_allclose(projected.sum(), 100)
